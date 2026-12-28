@@ -49,6 +49,8 @@ def inputs(src, out):
     undo, = [s for s in defs if s.startswith("fn undo(")]
     small = "\n".join(d["TYPES"].splitlines()[:2] + [undo, "fn main() -> unit { unit }", ""])
     (out / "write.nl").write_bytes(small.encode())
+    if digest(out / "write.nl") != "b412808ac86149cd186472e20fd9ce3bda890082d6b41cbff3447982a15e1ae7":
+        raise ValueError("wrong small fixture")
     (out / "read.nl").write_bytes(small.replace("ref<write,Q>", "ref<read,Q>").encode())
 
 
@@ -122,6 +124,7 @@ def run(root, out, name, sha, src):
     exe = build / "newlangc"
     args = {"help": ["--help"], "write": ["--check", "write.nl"], "read": ["--check", "read.nl"],
             "check": ["--check", "case.nl"], "audit": ["--audit-summaries", "case.nl"]}
+    args["small-audit"] = ["--audit-summaries", "write.nl"]
     r = {}
     for tag, flags in args.items():
         p = subprocess.run([exe, *flags], cwd=out, capture_output=True, timeout=90)
@@ -129,16 +132,30 @@ def run(root, out, name, sha, src):
         (log / (tag + ".err")).write_bytes(p.stderr)
         r[tag] = p
     status, rows = classify(r)
+    small, small_rows = classify(dict(help=r["help"], audit=r["small-audit"], check=r["write"]))
     controls = (r["write"].returncode == 0 and r["read"].returncode == 3
-                and bool(r["read"].stderr) and r["check"].returncode == 0)
+                and b"read.nl:3:64-3:67:" in r["read"].stderr
+                and b"P3-TYPE-MISMATCH" in r["read"].stderr)
+    full_check = r["check"].returncode == 0
+    # First observation: case.nl also contains a separate recursive definition.
+    repeated_limit = (sha == A and r["check"].returncode == 3
+                      and b"case.nl:36:95-36:118:" in r["check"].stderr
+                      and b"P11-RECURSIVE-ANALYSIS-PRECISION" in r["check"].stderr)
     record = dict(sha=sha, binary=digest(exe), args=args, rc={k: p.returncode for k, p in r.items()},
-                  status=status, controls=controls, seconds=round(time.monotonic()-start, 2))
+                  status=status, small=small, controls=controls, full_check=full_check,
+                  repeated_limit=repeated_limit, seconds=round(time.monotonic()-start, 2))
     (log / "run.json").write_text(json.dumps(record, indent=2) + "\n")
     print(name, status, record["rc"], "controls", controls, flush=True)
-    for row in rows:
-        if row.get("function") == "undo":
-            print(json.dumps(row, ensure_ascii=False))
-    return status, rows, controls
+    print(name, "small", small, "full_check", full_check, "repeated_limit", repeated_limit)
+    for tag in ("audit", "small-audit"):
+        p = r[tag]
+        print(name, tag, "sha256", hashlib.sha256(p.stdout).hexdigest())
+        for line in p.stdout.splitlines():
+            if b'"undo"' in line:
+                print(line.decode(errors="replace"))
+        if p.stderr:
+            print(p.stderr.decode(errors="replace"))
+    return record, rows, small_rows
 
 
 def same_except_change(rows, changed):
@@ -164,21 +181,25 @@ def main():
         inputs(b, out)
         ok = True
         if len(sys.argv) == 2:
-            sa, _, ca = run(root, out, "A", A, fetch(root, "A", A))
-            ok = sa == "UNAVAILABLE" and ca
+            a, _, _ = run(root, out, "A", A, fetch(root, "A", A))
+            ok = (a["status"] == a["small"] == "UNAVAILABLE"
+                  and a["controls"] and a["repeated_limit"])
             name, sha, src = "B", B, b
         else:
             name, sha = "C", sys.argv[2]
             src = fetch(root, name, sha)
         other = root / (name + "-drop")
         subprocess.run(["git", "worktree", "add", "-q", "--detach", str(other), sha], cwd=src, check=True)
-        status, rows, normal = run(root, out, name, sha, src)
-        drop, changed, mutant = run(root, out, name + "-drop", sha, other)
-        exact = status == "PRESENT" and drop == "MISSING" and same_except_change(rows, changed)
-        print("Only the target was lost:", exact)
+        normal, rows, small = run(root, out, name, sha, src)
+        mutant, changed, small_changed = run(root, out, name + "-drop", sha, other)
+        for key, original, revised in (("status", rows, changed), ("small", small, small_changed)):
+            exact = (normal[key] == "PRESENT" and mutant[key] == "MISSING"
+                     and same_except_change(original, revised))
+            print(key, "Only the target was lost:", exact)
+            ok = ok and exact
         manifest = "".join(f"{digest(p)}  {p.relative_to(out)}\n" for p in sorted(out.rglob("*")) if p.is_file())
         (out / "SHA256SUMS").write_text(manifest)
-        return 0 if ok and exact and normal and mutant else 1
+        return 0 if ok and normal["controls"] and mutant["controls"] else 1
 
 
 if __name__ == "__main__":
