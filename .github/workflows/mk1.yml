@@ -1,0 +1,36 @@
+name: MK1 reproduction
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/mk1.yml', 'mk1.py']
+  workflow_dispatch:
+
+permissions: {}
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Read the public experiment at this exact revision
+        run: |
+          git init -q
+          git fetch -q --depth=1 --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Rebuild and compare the two observations and the negative control
+        run: python3 mk1.py results
+      - name: Show raw diagnostics
+        if: always()
+        run: |
+          for f in results/*/build.log; do test ! -f "$f" || tail -n 15 "$f"; done
+          for f in results/*/run.json results/*/read.err results/*/check.err results/*/audit.err results/*/drop.patch; do
+            if test -f "$f"; then echo "$f"; cat "$f"; fi
+          done
+      - name: Preserve evidence including failed attempts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mk1-${{ github.sha }}-${{ github.run_attempt }}
+          path: results/
+          if-no-files-found: error
+          retention-days: 30
