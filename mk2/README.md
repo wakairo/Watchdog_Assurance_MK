@@ -1,18 +1,18 @@
 # MK2　書込みの報告をソースから照合する
 
-**第2回　作者版の自己試験済み。独立版の改訂は [#5](https://github.com/wakairo/Watchdog_Assurance_MK/issues/5) で別に行う。**
+**第2回の固定試験は両改訂版とも58件一致。** [独立担当の提出](https://github.com/wakairo/Watchdog_Assurance_MK/issues/5#issuecomment-8174514350)をそのまま保存。判定の根拠そのものが正しいかは引き続き検討する。
 
 ## 第2回の再現
 
 Python 3.12 でリポジトリのルートから実行する。第1回の両検査器を保持し、採点データだけを共有する。
 
 ```sh
-python3 mk2/score2.py
+python3 mk2/score2.py round2.py independent2.py
 python3 mk2/round2.py mk2/write.nl mk2/C.jsonl ok
 python3 mk2/score2.py check.py independent.py round2.py
 ```
 
-最後は旧版との差があるため終了値1が想定される。引数は mk2 内の検査器ファイル名。独立版の改訂提出後は同じ採点器で比較する。
+最後は旧版との差があるため終了値1が想定される。引数は mk2 内の検査器ファイル名。提出版 independent2.py の SHA-256 は `067a9fa5bf5fab8487afcf6ec39dfb4a31989140f17008bc756bfd45af077f5e`。
 
 [事前に固定した小例の条件](https://github.com/wakairo/Watchdog_Assurance_MK/issues/5)により、証拠が不適格なら HOLD で停止する。例えば個別の呼出しに SUMMARY-WRONG が付いていれば、集計が空でも不適格。存在しない引数や欄も同様。適格な場合だけ、必要集合と報告集合を比較する。定義順などは小例固有の制約であり、一般の Pank の正しさとは別。経路の真正性、全属性の整合性、内部の正しさは未確認。
 
@@ -21,8 +21,31 @@ python3 mk2/score2.py check.py independent.py round2.py
 | 作者初版 | 28 | 3 | 10 |
 | 独立初版 | 28 | 4 | 14 |
 | 作者改訂版 | 28 | 8 | 22 |
+| 独立改訂版 | 28 | 8 | 22 |
 
 [旧実験](https://github.com/wakairo/Watchdog_Assurance_MK/tree/07c20252c25b20ef483126de2d1e682d799e8e02/mk2)時点では境界例は探索用。今回から8件とも保留を要求した。追加22件には適格な4件も含めた。採点は終了値、判定ラベルと差集合を照合する。理由文の正しさや全入力での健全性は判定していない。実測2件は再利用で、コンパイラを再ビルドしていない。対照は公開されており、独立担当の事前不読は申告による。
+
+### 採点外の追加観測
+
+Python 3.12.14、整数変換の上限4,300桁で確認。独立担当の自己試験から着想した。以下は固定58件に含めない。
+
+```sh
+cd mk2
+python3 -B - <<'PY'
+from compare import run, raw, source, drop
+import sys
+print(sys.get_int_max_str_digits())
+for judge in ("round2.py", "independent2.py"):
+    for n in (4300, 4301):
+        for report in (raw, drop):
+            data = report.replace("{", '{"note":' + "7"*n + ",", 1)
+            print(judge, n, run(judge, source, data, "ok"))
+PY
+```
+
+4,300桁では両者とも正常版を COVERED、欠陥版を MISSING と判定。4,301桁では作者版だけが両方 HOLD になった。無関係な追加属性を許す取り決めに対し、作者版は JSON の整数読取りで環境依存の制約を受ける。独立版は整数の読取りに Decimal を使う。今回の差は過剰な保留で、誤った成立は観測していない。元の成績とコードは維持する。
+
+第2回で揃ったのは小例の判定であり、入力と証拠の対応、仕様の妥当性、呼出し側の正しさは未確認。MK3 では、判定器の共通前提である書込みと逐次合成の意味を検査対象にする。
 
 ## 第1回の要求と実験記録
 
