@@ -63,14 +63,8 @@ for label, report, state in [
     ("truncated",raw.splitlines()[1],"ok"), ("bad-count", raw.replace('"calls":1','"calls":true'),"ok"),
 ]:
     cases.append((label,source,report,state,("HOLD",None,None)))
-for judge in judges:
-    wrong = [key for key, src, data, state, want in cases if run(judge,src,data,state) != want]
-    print(judge, len(cases), "mismatches", wrong)
-    if wrong:
-        raise AssertionError(wrong)
-
 lines = raw.splitlines(keepends=True)
-for label, report in [
+probes = [
     ("swapped-definitions", "".join([lines[1],lines[0],*lines[2:]])),
     ("main-unknown", raw.replace('"collected":true','"collected":false',1)),
     ("non-JSON-number",raw.replace('"at":0','"at":NaN')),
@@ -78,5 +72,13 @@ for label, report in [
     ("invented-field",edited("jk")), ("other-param",raw.replace('"parameter":"a"','"parameter":"b"')),
     ("missing-main-premises",raw.replace('"premises":[],','')),
     ("conflicting-call",raw.replace('"call":"main"','"call":"main","SUMMARY-WRONG":{"a call that returns":1}')),
-]:
-    print(label, *(run(j,source,report,"ok")[0] for j in judges))
+]
+
+if __name__ == "__main__":
+    for judge in judges:
+        wrong = [key for key, src, data, state, want in cases if run(judge,src,data,state) != want]
+        print(judge, len(cases), "mismatches", wrong)
+        if wrong:
+            raise AssertionError(wrong)
+    for label, report in probes:
+        print(label, *(run(j,source,report,"ok")[0] for j in judges))
