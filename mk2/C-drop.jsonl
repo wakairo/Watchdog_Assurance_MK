@@ -1,0 +1,4 @@
+{"function":"main","collected":true,"unused":null,"premises":[],"holds":"always","effects_known":true,"effects":[],"returns":true,"relations":[]}
+{"function":"undo","collected":true,"unused":null,"premises":[{"live to write":"a"}],"holds":"always","effects_known":true,"effects":[],"returns":true,"relations":[]}
+{"call":"main","from":"","at":0,"passed":true,"answered":false,"skipped":null,"confirmed":0}
+{"calls":1,"compared":1,"answered":0,"unused":{},"refused":{},"stopped":{},"confirmed":0,"denied":{},"wrong":{},"open":{},"untouched_spans":0}
